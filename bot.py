@@ -7,7 +7,7 @@ from aiogram.filters import Command, CommandStart, CommandObject
 from aiogram.types import (Message, ReplyKeyboardRemove, CallbackQuery, ReplyKeyboardMarkup,
                            KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton)
 
-TOKEN = os.environ.get("BOT_TOKEN", "9208686660:AAHAn_i7MQOSW-EAXjZsjt56DmzNE40lcdY").strip()  # обязательно задать новый токен через переменные окружения
+TOKEN = os.environ.get("BOT_TOKEN", "").strip()  # обязательно задать новый токен через переменные окружения
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://arturorehov2011-web.github.io/shop").rstrip("/")
 RAW_JSON_URL = "https://raw.githubusercontent.com/arturorehov2011-web/shop/main/products.json"
 ADMINS = [6981934499]
@@ -642,7 +642,11 @@ async def api_create_order(request):
     if area not in AREAS:
         return web.json_response({"error": "Выберите корректный район"}, status=400)
     raw_items = data.get("items") or []
+    if not isinstance(raw_items, list) or not raw_items:
+        return web.json_response({"error": "Корзина пуста. Добавьте товары и повторите заказ."}, status=400)
     catalog = await load_products()
+    if not catalog:
+        return web.json_response({"error": "Не удалось загрузить каталог товаров с GitHub. Проверьте доступность products.json и URL каталога в настройках бота."}, status=503)
     lines, order_items, total, has_preorder = [], [], 0, False
     catalog_items = []
     for it in raw_items:
@@ -664,7 +668,7 @@ async def api_create_order(request):
         has_preorder = has_preorder or st == "preorder"
         lines.append(f"• [{CAT_NAMES.get(product.get('cat'), '')}] {html.escape(product.get('name', pid))}{mark} × {qty} шт = {subtotal} ₽")
     if not lines:
-        return web.json_response({"error": "Корзина пуста или товары недоступны в выбранном районе"}, status=400)
+        return web.json_response({"error": "Выбранные товары сейчас недоступны в этом районе или их ID не найдены в каталоге. Обновите страницу и попробуйте снова."}, status=400)
     changes = {}
     for pid, qty in order_items: changes[pid] = changes.get(pid, 0) - qty
     stock_ok, stock_res = await github_change_stock(changes, f"заказ из Mini App, {AREAS[area]}")
@@ -731,7 +735,7 @@ async def api_order_decision(request):
     return web.json_response({"ok":True,"order":public_order(oid,o)})
 
 
-SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://dirtyurw_bot"
+SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://dirty-bot-d9t4.onrender.com"
 
 
 async def keep_alive():

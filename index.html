@@ -240,7 +240,7 @@ var CATS = [
 ];
 var COLORS = { liquid:"#8b5cf6", vape:"#3b82f6", snus:"#f59e0b", disp:"#ec4899", energy:"#10b981" };
 var AREAS = [ { id:"ilinka", name:"Ильинка" }, { id:"nekrasovka", name:"Некрасовка" }, { id:"yuzhny", name:"Южный" }, { id:"krechka", name:"Красная речка" } ];
-var products = [], cart = {}, current = "all", sheetOpen = false;
+var products = [], cart = {}, current = "all", sheetOpen = false, profileVisible = false;
 /* сколько товара есть: поле "stock" в products.json (0 = нет в наличии) */
 function maxOf(p) { return typeof p.stock === "number" ? Math.max(0, p.stock) : 1; }
 
@@ -440,7 +440,7 @@ function totals() {
 function updateBar() {
   var s = totals();
   if (inTG) {
-    if (s.n > 0 && !sheetOpen) { tg.MainButton.setParams({ text:"Оформить заказ · " + s.n + " шт · " + s.t + " ₽", color:"#7c4dff", text_color:"#ffffff" }); tg.MainButton.show(); }
+    if (s.n > 0 && !sheetOpen && !profileVisible) { tg.MainButton.setParams({ text:"Оформить заказ · " + s.n + " шт · " + s.t + " ₽", color:"#7c4dff", text_color:"#ffffff" }); tg.MainButton.show(); }
     else tg.MainButton.hide();
   } else {
     document.getElementById("bar").classList.toggle("show", s.n > 0);
@@ -498,9 +498,9 @@ function confirmOrder() {
   if (!inTG) { alert("Откройте магазин через Telegram."); return; }
   var btn = document.getElementById("confirm"); btn.disabled = true; btn.textContent = "Отправляем…";
   fetch(API_BASE + "/api/orders", {method:"POST", headers:{"Content-Type":"application/json","X-Telegram-Init-Data":tg.initData}, body:JSON.stringify({items:items,area:area})})
-   .then(function(r){return r.json().then(function(d){if(!r.ok) throw new Error(d.error||"Не удалось оформить заказ"); return d;});})
-   .then(function(d){ cart={}; closeSheet(); updateBar(); alert("Заказ №"+d.id+" отправлен. Статус можно смотреть в профиле."); openProfile("active"); })
-   .catch(function(e){alert(e.message);})
+   .then(function(r){return r.text().then(function(raw){var d;try{d=JSON.parse(raw);}catch(_){d={};}if(!r.ok)throw new Error(d.error||("Ошибка сервера ("+r.status+"). Попробуйте позже."));return d;});})
+   .then(function(d){if(!d.id)throw new Error(d.error||"Сервер не подтвердил создание заказа");cart={};closeSheet();updateBar();alert("Заказ №"+d.id+" отправлен. Статус можно смотреть в профиле.");openProfile("active");})
+   .catch(function(e){alert(e.message||"Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.");})
    .finally(function(){btn.disabled=false;btn.textContent="Отправить заказ";});
 }
 if (inTG) tg.MainButton.onClick(openSheet);
@@ -696,15 +696,15 @@ loadProducts(RAW_PRODUCTS).catch(function () { return loadProducts("products.jso
   .then(function (d) { products = d.map(normProduct); drawSubTabs(); drawGrid(); updateBar(); })
   .catch(function () { products = FALLBACK.map(normProduct); drawSubTabs(); drawGrid(); updateBar(); });
 
-var API_BASE = (window.SHOP_API_URL || "https://dirtyurw_bot").replace(/\/$/, "");
+var API_BASE = (window.SHOP_API_URL || "https://dirty-bot-d9t4.onrender.com").replace(/\/$/, "");
 var favorites = [];
 try { favorites = JSON.parse(localStorage.getItem("dirtyshop_favorites") || "[]"); } catch(e) { favorites=[]; }
 var profileTab = "favorites", profileData = {orders:[], staff:false};
 function isFavorite(id){return favorites.indexOf(String(id))!==-1;}
 function toggleFavorite(id){id=String(id);favorites=isFavorite(id)?favorites.filter(function(x){return x!==id;}):favorites.concat([id]);try{localStorage.setItem("dirtyshop_favorites",JSON.stringify(favorites));}catch(e){} }
 function apiHeaders(){return {"X-Telegram-Init-Data":tg&&tg.initData?tg.initData:""};}
-function openProfile(tab){profileTab=tab||"favorites";document.getElementById("profileOverlay").classList.add("show");loadProfile();}
-function closeProfile(){document.getElementById("profileOverlay").classList.remove("show");}
+function openProfile(tab){profileTab=tab||"favorites";profileVisible=true;if(inTG)tg.MainButton.hide();document.getElementById("profileOverlay").classList.add("show");loadProfile();}
+function closeProfile(){profileVisible=false;document.getElementById("profileOverlay").classList.remove("show");updateBar();}
 function loadProfile(){
  var content=document.getElementById("profileContent");content.innerHTML='<div class="profile-empty">Загружаем данные…</div>';
  if(!inTG){document.getElementById("profileIdentity").textContent="Профиль доступен при запуске из Telegram";renderProfile();return;}
