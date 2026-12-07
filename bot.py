@@ -1,4 +1,5 @@
-import asyncio, base64, html, json, os
+import asyncio, base64, hashlib, hmac, html, json, os, time
+from urllib.parse import parse_qsl
 import aiohttp
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F
@@ -6,7 +7,7 @@ from aiogram.filters import Command, CommandStart, CommandObject
 from aiogram.types import (Message, ReplyKeyboardRemove, CallbackQuery, ReplyKeyboardMarkup,
                            KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton)
 
-TOKEN = os.environ.get("BOT_TOKEN", "9260696431:AAHY1HMFascRl0ZSVXhpWa0KrIM8HPP4Kmg")  # токен бота задаётся на Render (Environment), в коде его нет
+TOKEN = os.environ.get("BOT_TOKEN", "9208686660:AAHAn_i7MQOSW-EAXjZsjt56DmzNE40lcdY").strip()  # обязательно задать новый токен через переменные окружения
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://arturorehov2011-web.github.io/shop").rstrip("/")
 RAW_JSON_URL = "https://raw.githubusercontent.com/arturorehov2011-web/shop/main/products.json"
 ADMINS = [6981934499]
@@ -310,7 +311,7 @@ async def process_order(m: Message, bot: Bot, area: str, raw_items: list):
             sent.append([chat_id, msg.message_id, text])
         except Exception as e:
             print("Не удалось отправить", chat_id, e)
-    ORDERS[oid] = {"status": "pending", "buyer": u.id, "items": order_items, "deducted": bool(stock_ok), "messages": sent}
+    ORDERS[oid] = {"status": "pending", "label": "Ожидает ответа", "buyer": u.id, "items": order_items, "catalog_items": [products[pid] for pid, _ in order_items if pid in products], "deducted": bool(stock_ok), "messages": sent, "area": area, "area_name": area_name, "total": total}
     save_orders()
 
     reply = (
@@ -567,7 +568,170 @@ async def on_order(m: Message, bot: Bot):
     await process_order(m, bot, data.get("area", "ilinka"), data.get("items", []))
 
 
-SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://dirty-bot-d9t4.onrender.com"
+BOT = None
+
+
+def telegram_user_from_request(request):
+    raw = request.headers.get("X-Telegram-Init-Data", "")
+    if not raw or not TOKEN:
+        return None
+    try:
+        data = dict(parse_qsl(raw, keep_blank_values=True))
+        received_hash = data.pop("hash", "")
+        auth_date = int(data.get("auth_date", "0"))
+        if not received_hash or abs(time.time() - auth_date) > 86400:
+            return None
+        check = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+        secret = hmac.new(b"WebAppData", TOKEN.encode(), hashlib.sha256).digest()
+        calculated = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(calculated, received_hash):
+            return None
+        user = json.loads(data.get("user", "{}"))
+        return user if user.get("id") else None
+    except Exception:
+        return None
+
+
+def api_user(request):
+    user = telegram_user_from_request(request)
+    if not user:
+        raise web.HTTPUnauthorized(text=json.dumps({"error": "Откройте приложение через Telegram"}, ensure_ascii=False), content_type="application/json")
+    return user
+
+
+def staff_for_area(user, area=None):
+    username = (user.get("username") or "").lower().lstrip("@")
+    if int(user.get("id", 0)) in ADMINS or username in BOSSES:
+        return True
+    workers = {w.lstrip("@").lower(): a for a, w in AREA_WORKERS.items()}
+    return username in workers and (area is None or workers[username] == area)
+
+
+def public_order(oid, o):
+    catalog = {p["id"]: p for p in (o.get("catalog_items") or [])}
+    items = []
+    for pid, qty in o.get("items", []):
+        p = catalog.get(pid, {})
+        items.append({"id": pid, "name": p.get("name", pid), "qty": qty})
+    return {"id": oid, "status": o.get("status", "pending"), "label": o.get("label", "Ожидает ответа"),
+            "area_name": o.get("area_name", ""), "total": o.get("total", 0), "items": items,
+            "buyer": o.get("buyer"), "area": o.get("area")}
+
+
+async def api_profile(request):
+    user = api_user(request)
+    uid = int(user["id"])
+    mine = [public_order(oid, o) for oid, o in ORDERS.items() if int(o.get("buyer") or 0) == uid]
+    mine.sort(key=lambda x: x["id"], reverse=True)
+    staff = staff_for_area(user)
+    staff_orders = []
+    if staff:
+        uname = (user.get("username") or "").lower().lstrip("@")
+        assigned = next((a for a, w in AREA_WORKERS.items() if w.lower().lstrip("@") == uname), None)
+        for oid, o in ORDERS.items():
+            if o.get("status") == "pending" and (assigned is None or o.get("area") == assigned):
+                staff_orders.append(public_order(oid, o))
+    return web.json_response({"user": user, "orders": mine, "staff": staff, "staff_orders": staff_orders})
+
+
+async def api_create_order(request):
+    global BOT
+    user = api_user(request)
+    data = await request.json()
+    area = data.get("area")
+    if area not in AREAS:
+        return web.json_response({"error": "Выберите корректный район"}, status=400)
+    raw_items = data.get("items") or []
+    catalog = await load_products()
+    lines, order_items, total, has_preorder = [], [], 0, False
+    catalog_items = []
+    for it in raw_items:
+        pid = str(it.get("id", ""))
+        try: qty = int(it.get("qty", 0))
+        except (TypeError, ValueError): continue
+        product = catalog.get(pid)
+        if not product or qty < 1: continue
+        stock = product.get("stock")
+        if stock is not None:
+            if int(stock) <= 0: continue
+            qty = min(qty, int(stock))
+        st = status_in_area(product, area)
+        if st == "out": continue
+        subtotal = int(product.get("price", 0)) * qty
+        total += subtotal
+        order_items.append((pid, qty)); catalog_items.append(product)
+        mark = " (ПРЕДЗАКАЗ)" if st == "preorder" else ""
+        has_preorder = has_preorder or st == "preorder"
+        lines.append(f"• [{CAT_NAMES.get(product.get('cat'), '')}] {html.escape(product.get('name', pid))}{mark} × {qty} шт = {subtotal} ₽")
+    if not lines:
+        return web.json_response({"error": "Корзина пуста или товары недоступны в выбранном районе"}, status=400)
+    changes = {}
+    for pid, qty in order_items: changes[pid] = changes.get(pid, 0) - qty
+    stock_ok, stock_res = await github_change_stock(changes, f"заказ из Mini App, {AREAS[area]}")
+    oid = os.urandom(3).hex()
+    username = user.get("username")
+    buyer = f"@{username}" if username else html.escape(user.get("first_name", "Покупатель"))
+    area_worker = AREA_WORKERS.get(area, "")
+    admin_text = (f"<b>📦 Новый заказ ({AREAS[area]})</b>\nПокупатель: {buyer} (id {user['id']})\n"
+                  f"Отвечает за район: {area_worker}\n\n" + "\n".join(lines) + f"\n\n<b>Итого: {total} ₽</b>\n\nЗаказ №{oid}")
+    if not stock_ok:
+        admin_text += "\n\n<i>⚠️ Количество не списалось автоматически: " + html.escape(str(stock_res)) + "</i>"
+    users = load_users()
+    worker_name = area_worker.lower().lstrip("@")
+    recipients = set(ADMINS)
+    for name in {worker_name} | set(BOSSES):
+        if name in users: recipients.add(users[name])
+    sent = []
+    if BOT:
+        for chat_id in recipients:
+            try:
+                msg = await BOT.send_message(chat_id, admin_text, parse_mode="HTML")
+                sent.append([chat_id, msg.message_id, admin_text])
+            except Exception as e:
+                print("Не удалось уведомить сотрудника", chat_id, e)
+    ORDERS[oid] = {"status":"pending", "buyer":int(user["id"]), "items":order_items, "catalog_items":catalog_items,
+                   "deducted":bool(stock_ok), "messages":sent, "area":area, "area_name":AREAS[area], "total":total,
+                   "label":"Ожидает ответа"}
+    save_orders()
+    try:
+        if BOT: await BOT.send_message(int(user["id"]), f"Заказ №{oid} отправлен. Статус смотрите в профиле магазина.")
+    except Exception: pass
+    return web.json_response({"ok":True,"id":oid,"status":"pending","preorder":has_preorder})
+
+
+async def api_order_decision(request):
+    global BOT
+    user = api_user(request)
+    oid = request.match_info["oid"]
+    data = await request.json()
+    decision = data.get("decision")
+    async with order_lock:
+        o = ORDERS.get(oid)
+        if not o: return web.json_response({"error":"Заказ не найден"}, status=404)
+        if not staff_for_area(user, o.get("area")):
+            return web.json_response({"error":"Нет доступа к этому заказу"}, status=403)
+        if o.get("status") != "pending":
+            return web.json_response({"error":"Заказ уже обработан"}, status=409)
+        if decision == "accept":
+            o["status"], o["label"] = "accepted", "Принят"
+        elif decision == "reject":
+            if o.get("deducted"):
+                back = {}
+                for pid, qty in o.get("items", []): back[pid] = back.get(pid, 0) + qty
+                ok, res = await github_change_stock(back, f"заказ {oid} отклонён через Mini App", warn=False)
+                if not ok: return web.json_response({"error":"Не удалось вернуть остатки: " + str(res)}, status=503)
+            o["status"], o["label"] = "rejected", "Отклонён"
+        else:
+            return web.json_response({"error":"Неизвестное действие"}, status=400)
+        o["decision_by"] = int(user["id"])
+        save_orders()
+    if BOT and o.get("buyer"):
+        try: await BOT.send_message(int(o["buyer"]), f"Заказ №{oid}: {o['label']}.")
+        except Exception: pass
+    return web.json_response({"ok":True,"order":public_order(oid,o)})
+
+
+SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://dirtyurw_bot"
 
 
 async def keep_alive():
@@ -588,8 +752,26 @@ async def handle_ping(request):
 
 
 async def main():
-    app = web.Application()
+    global BOT
+    if not TOKEN:
+        raise RuntimeError("BOT_TOKEN не задан в переменных окружения")
+    @web.middleware
+    async def cors(request, handler):
+        if request.method == "OPTIONS":
+            response = web.Response(status=204)
+        else:
+            response = await handler(request)
+        response.headers["Access-Control-Allow-Origin"] = os.environ.get("WEBAPP_ORIGIN", "https://arturorehov2011-web.github.io")
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Telegram-Init-Data"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Vary"] = "Origin"
+        return response
+    app = web.Application(middlewares=[cors])
     app.router.add_get("/", handle_ping)
+    app.router.add_get("/api/profile", api_profile)
+    app.router.add_post("/api/orders", api_create_order)
+    app.router.add_post("/api/orders/{oid}/decision", api_order_decision)
+    app.router.add_options("/api/{tail:.*}", handle_ping)
     runner = web.AppRunner(app)
     await runner.setup()
     port = int(os.environ.get("PORT", 10000))
@@ -597,6 +779,7 @@ async def main():
     await site.start()
 
     bot = Bot(TOKEN)
+    BOT = bot
     me = await bot.get_me()
     print(f"=== БОТ @{me.username} УСПЕШНО ЗАПУЩЕН НА RENDER 24/7! ===")
     keep_task = asyncio.create_task(keep_alive())  # ссылка нужна, чтобы задачу не удалил сборщик мусора

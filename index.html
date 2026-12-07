@@ -180,13 +180,17 @@
                     100% { transform:translate(var(--wx),-70vh) scale(1.8,1.4); opacity:0; } }
 
   
+
+  .shophead{position:relative}.profile-open{position:absolute;right:0;top:22px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);color:#fff;cursor:pointer}.profile-open svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}.shophead .logo,.shophead .sub{padding-right:48px}.fav-btn{position:absolute;z-index:2;right:8px;top:8px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(10,8,18,.72);color:#fff;font-size:19px;cursor:pointer}.fav-btn.on{color:#ff6b9b}.profile-overlay{z-index:55}.profile-sheet{max-height:92%;padding-top:18px}.profile-top{display:flex;align-items:flex-start;justify-content:space-between}.profile-close{border:0;background:none;color:#fff;font-size:28px;line-height:1;cursor:pointer}.profile-tabs{display:flex;gap:7px;overflow-x:auto;margin:12px 0 16px;padding-bottom:5px}.profile-tabs .tab{flex:0 0 auto;padding:0 12px}.profile-tabs .tab[hidden]{display:none}.profile-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.03);margin:0 0 8px}.profile-row b{font-size:13px}.profile-row small{display:block;color:var(--muted);margin-top:4px;line-height:1.4}.profile-row .mini-actions{display:flex;gap:6px;flex:none}.mini-btn{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:rgba(139,92,246,.16);color:#fff;font:600 12px Inter;cursor:pointer}.order-status{font-size:11px;color:#c4a6ff;margin-top:5px}.profile-empty{color:var(--muted);text-align:center;padding:28px 8px;font-size:13px}
+
   @media (prefers-reduced-motion: reduce) { .scene { display:none; } .card, .pic svg, .pic img { transition:none; } }
 </style>
 </head>
 <body>
 <div class="scene" id="scene" aria-hidden="true"></div>
 <div class="wrap">
-  <header>
+  <header class="shophead">
+    <button class="profile-open" id="profileOpen" aria-label="Профиль" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.1 3.3-6 8-6s7.4 1.9 8 6"/></svg></button>
     <h1 class="logo">dirtyshopp<span>27</span></h1>
     <p class="sub">Выберите товары. Цену, время и место встречи согласуете с админом.</p>
   </header>
@@ -210,6 +214,15 @@
     <button class="btn" id="confirm" type="button" disabled>Отправить заказ</button>
     <button class="link" id="cancel" type="button">Вернуться к выбору</button>
   </div>
+</div>
+
+
+<div class="overlay profile-overlay" id="profileOverlay">
+ <section class="sheet profile-sheet" role="dialog" aria-modal="true" aria-label="Профиль">
+  <div class="profile-top"><div><h2>Профиль</h2><p class="hint" id="profileIdentity">Загрузка Telegram-профиля…</p></div><button class="profile-close" id="profileClose" aria-label="Закрыть">×</button></div>
+  <div class="profile-tabs" id="profileTabs"><button class="tab" data-profile-tab="favorites" aria-pressed="true">Избранное</button><button class="tab" data-profile-tab="history" aria-pressed="false">Покупки</button><button class="tab" data-profile-tab="active" aria-pressed="false">Заказы</button><button class="tab staff-tab" data-profile-tab="staff" aria-pressed="false" hidden>Для сотрудников</button></div>
+  <div id="profileContent"><div class="empty">Загрузка…</div></div>
+ </section>
 </div>
 
 <script>
@@ -405,7 +418,7 @@ function drawGrid() {
     el.dataset.id = p.id;
     el.innerHTML = '<article class="card"><div class="pic">' +
       (p.image ? '<img src="' + esc(p.image) + '" alt="" loading="lazy">' : placeholder(color, i)) +
-      '<span class="chip ' + esc(p.status) + '"><i></i>' + (LABELS[p.status] || "") + '</span></div>' +
+      '<span class="chip ' + esc(p.status) + '"><i></i>' + (LABELS[p.status] || "") + '</span><button class="fav-btn ' + (isFavorite(p.id)?'on':'') + '" data-fav="' + esc(p.id) + '" aria-label="В избранное">' + (isFavorite(p.id)?'♥':'♡') + '</button></div>' +
       '<div class="info"><div class="price">' + esc(p.price) + ' ₽</div>' +
       '<h3 class="name">' + esc(p.name) + '</h3>' +
       (hasEta ? '<div class="eta">' + esc(p.eta) + '</div>' : '') +
@@ -482,8 +495,13 @@ function confirmOrder() {
   if (!area) return;
   var items = Object.keys(cart).map(function (id) { return { id:id, qty:cart[id] }; });
   if (!items.length) return;
-  if (inTG) tg.sendData(JSON.stringify({ items:items, area:area }));
-  else { alert("Откройте магазин через бота, чтобы отправить заказ."); closeSheet(); }
+  if (!inTG) { alert("Откройте магазин через Telegram."); return; }
+  var btn = document.getElementById("confirm"); btn.disabled = true; btn.textContent = "Отправляем…";
+  fetch(API_BASE + "/api/orders", {method:"POST", headers:{"Content-Type":"application/json","X-Telegram-Init-Data":tg.initData}, body:JSON.stringify({items:items,area:area})})
+   .then(function(r){return r.json().then(function(d){if(!r.ok) throw new Error(d.error||"Не удалось оформить заказ"); return d;});})
+   .then(function(d){ cart={}; closeSheet(); updateBar(); alert("Заказ №"+d.id+" отправлен. Статус можно смотреть в профиле."); openProfile("active"); })
+   .catch(function(e){alert(e.message);})
+   .finally(function(){btn.disabled=false;btn.textContent="Отправить заказ";});
 }
 if (inTG) tg.MainButton.onClick(openSheet);
 document.getElementById("checkout").addEventListener("click", openSheet);
@@ -507,6 +525,8 @@ document.getElementById("tabs").addEventListener("click", function (e) {
 });
 
 document.getElementById("grid").addEventListener("click", function (e) {
+  var fav = e.target.closest("button[data-fav]");
+  if (fav) { e.preventDefault(); e.stopPropagation(); toggleFavorite(fav.dataset.fav); fav.classList.toggle("on"); fav.textContent = fav.classList.contains("on") ? "♥" : "♡"; return; }
   var b = e.target.closest("button[data-d]");
   if (!b) return;
   var cell = b.closest(".cell"), id = cell.dataset.id, d = parseInt(b.dataset.d, 10);
@@ -675,30 +695,43 @@ function loadProducts(url) {
 loadProducts(RAW_PRODUCTS).catch(function () { return loadProducts("products.json"); })
   .then(function (d) { products = d.map(normProduct); drawSubTabs(); drawGrid(); updateBar(); })
   .catch(function () { products = FALLBACK.map(normProduct); drawSubTabs(); drawGrid(); updateBar(); });
+
+var API_BASE = (window.SHOP_API_URL || "https://dirtyurw_bot").replace(/\/$/, "");
+var favorites = [];
+try { favorites = JSON.parse(localStorage.getItem("dirtyshop_favorites") || "[]"); } catch(e) { favorites=[]; }
+var profileTab = "favorites", profileData = {orders:[], staff:false};
+function isFavorite(id){return favorites.indexOf(String(id))!==-1;}
+function toggleFavorite(id){id=String(id);favorites=isFavorite(id)?favorites.filter(function(x){return x!==id;}):favorites.concat([id]);try{localStorage.setItem("dirtyshop_favorites",JSON.stringify(favorites));}catch(e){} }
+function apiHeaders(){return {"X-Telegram-Init-Data":tg&&tg.initData?tg.initData:""};}
+function openProfile(tab){profileTab=tab||"favorites";document.getElementById("profileOverlay").classList.add("show");loadProfile();}
+function closeProfile(){document.getElementById("profileOverlay").classList.remove("show");}
+function loadProfile(){
+ var content=document.getElementById("profileContent");content.innerHTML='<div class="profile-empty">Загружаем данные…</div>';
+ if(!inTG){document.getElementById("profileIdentity").textContent="Профиль доступен при запуске из Telegram";renderProfile();return;}
+ fetch(API_BASE+"/api/profile",{headers:apiHeaders()}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Ошибка профиля");return d;});}).then(function(d){profileData=d;var u=d.user||{};document.getElementById("profileIdentity").textContent=(u.first_name||"Пользователь")+(u.username?" · @"+u.username:"");document.querySelector(".staff-tab").hidden=!d.staff;renderProfile();}).catch(function(e){content.innerHTML='<div class="profile-empty">'+esc(e.message)+'. Попробуйте открыть профиль позже.</div>';});
+}
+function renderProfile(){
+ var tabs=document.querySelectorAll("[data-profile-tab]");Array.prototype.forEach.call(tabs,function(b){b.setAttribute("aria-pressed",b.dataset.profileTab===profileTab?"true":"false");});
+ var root=document.getElementById("profileContent"), html="";
+ if(profileTab==="favorites"){
+  var favs=products.filter(function(p){return isFavorite(p.id);});
+  html=favs.length?favs.map(function(p){return '<div class="profile-row"><div><b>'+esc(p.name)+'</b><small>'+esc(p.price)+' ₽</small></div><div class="mini-actions"><button class="mini-btn" data-goto="'+esc(p.id)+'">К товару</button><button class="mini-btn" data-remove-fav="'+esc(p.id)+'">Убрать</button></div></div>';}).join(""):'<div class="profile-empty">В избранном пока пусто</div>';
+ } else if(profileTab==="history"||profileTab==="active"){
+  var list=(profileData.orders||[]).filter(function(o){return profileTab==="active"?(o.status==="pending"):(o.status!=="pending");});
+  html=list.length?list.map(orderHTML).join(""):'<div class="profile-empty">Заказов пока нет</div>';
+ } else if(profileTab==="staff"){
+  var list=(profileData.staff_orders||[]).filter(function(o){return o.status==="pending";});
+  html=list.length?list.map(function(o){return orderHTML(o)+ '<div class="profile-row"><div class="mini-actions"><button class="mini-btn" data-decision="accept" data-order="'+esc(o.id)+'">Принять</button><button class="mini-btn" data-decision="reject" data-order="'+esc(o.id)+'">Отклонить</button></div></div>';}).join(""):'<div class="profile-empty">Новых заказов нет</div>';
+ }
+ root.innerHTML=html;
+}
+function orderHTML(o){var items=(o.items||[]).map(function(i){return esc(i.name)+" × "+i.qty;}).join(", ");return '<div class="profile-row"><div><b>Заказ №'+esc(o.id)+' · '+esc(o.area_name||"")+'</b><small>'+items+'</small><small>'+esc(o.total||0)+' ₽</small><div class="order-status">'+esc(o.label||o.status||"")+'</div></div></div>';}
+document.getElementById("profileOpen").addEventListener("click",function(){openProfile();});
+document.getElementById("profileClose").addEventListener("click",closeProfile);
+document.getElementById("profileOverlay").addEventListener("click",function(e){if(e.target===this)closeProfile();});
+document.getElementById("profileTabs").addEventListener("click",function(e){var b=e.target.closest("[data-profile-tab]");if(!b)return;profileTab=b.dataset.profileTab;renderProfile();});
+document.getElementById("profileContent").addEventListener("click",function(e){var rm=e.target.closest("[data-remove-fav]");if(rm){toggleFavorite(rm.dataset.removeFav);renderProfile();drawGrid();return;}var go=e.target.closest("[data-goto]");if(go){closeProfile();current="all";drawTabs();drawSubTabs();drawGrid();var el=document.querySelector('.cell[data-id="'+CSS.escape(go.dataset.goto)+'"]');if(el)el.scrollIntoView({behavior:"smooth",block:"center"});return;}var dec=e.target.closest("[data-decision]");if(dec){var id=dec.dataset.order,action=dec.dataset.decision;dec.disabled=true;fetch(API_BASE+"/api/orders/"+encodeURIComponent(id)+"/decision",{method:"POST",headers:Object.assign({"Content-Type":"application/json"},apiHeaders()),body:JSON.stringify({decision:action})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Ошибка");return d;});}).then(loadProfile).catch(function(err){alert(err.message);dec.disabled=false;});}});
 </script>
-<script id="tg-order-fix">
-(function() {
-  function patchSendData() {
-    if (window.Telegram && window.Telegram.WebApp) {
-      window.Telegram.WebApp.sendData = function(raw) {
-        try {
-          var d = JSON.parse(raw);
-          var area = d.area || "ilinka";
-          var items = (d.items || []).map(function(i) { return i.id + "-" + i.qty; }).join("_");
-          var code = "ord_" + area + "_" + items;
-          window.Telegram.WebApp.openTelegramLink("https://t.me/dieruy_bot?start=" + code);
-          setTimeout(function() {
-            try { window.Telegram.WebApp.close(); } catch (e) {}
-          }, 200);
-        } catch (e) {
-          alert("Ошибка отправки: " + e);
-        }
-      };
-    }
-  }
-  patchSendData();
-  window.addEventListener("DOMContentLoaded", patchSendData);
-})();
-</script>
+
 </body>
 </html>
