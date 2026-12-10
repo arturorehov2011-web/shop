@@ -697,7 +697,7 @@ loadProducts(RAW_PRODUCTS).catch(function () { return loadProducts("products.jso
   .then(function (d) { products = d.map(normProduct); drawSubTabs(); drawGrid(); updateBar(); })
   .catch(function () { products = FALLBACK.map(normProduct); drawSubTabs(); drawGrid(); updateBar(); });
 
-var API_BASE = (window.SHOP_API_URL || "https://DIRTSHOP5_bot").replace(/\/$/, "");
+var API_BASE = (window.SHOP_API_URL || "[https://dirty-bot-d9t4.onrender.com]").replace(/\/$/, "");
 var favorites = [];
 try { favorites = JSON.parse(localStorage.getItem("dirtyshop_favorites") || "[]"); } catch(e) { favorites=[]; }
 var profileTab = "favorites", profileData = {orders:[], staff:false}, stockCategory = "liquid", stockProducts = null, stockLoading = false;
