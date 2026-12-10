@@ -7,7 +7,7 @@ from aiogram.filters import Command, CommandStart, CommandObject
 from aiogram.types import (Message, ReplyKeyboardRemove, CallbackQuery, ReplyKeyboardMarkup,
                            KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton)
 
-TOKEN = os.environ.get("BOT_TOKEN", "9002124383:AAEueasVTj5GrbpawxE6mN_iFq35TwUovpQ").strip()  # обязательно задать новый токен через переменные окружения
+TOKEN = os.environ.get("BOT_TOKEN", "9002124383:AAGLrycB8gl8GT54L2JnoAJ2-TH2hRn8u6I").strip()
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://arturorehov2011-web.github.io/shop").rstrip("/")
 RAW_JSON_URL = "https://raw.githubusercontent.com/arturorehov2011-web/shop/main/products.json"
 ADMINS = [6981934499]
@@ -73,7 +73,7 @@ def apply_stock(text, deltas, warn=True, absolute=False):
     notes, changed = [], {}
     for i, line in enumerate(lines):
         t = line.strip()
-        if not t.startswith('{"id"'):
+        if not t.startswith('{\"id\"'):
             continue
         comma = t.endswith(",")
         try:
@@ -144,7 +144,7 @@ async def github_change_stock(deltas, reason, warn=True, absolute=False):
                         if r.status in (200, 201):
                             return True, {"notes": notes, "products": changed}
                         if r.status == 409:
-                            continue  # файл изменили одновременно, пробуем ещё раз
+                            continue
                         if r.status == 401:
                             return False, await _gh_401(r)
                         if r.status in (403, 404):
@@ -359,8 +359,6 @@ async def process_order(m: Message, bot: Bot, area: str, raw_items: list):
     ORDERS[oid] = {"status": "pending", "label": "Ожидает ответа", "buyer": u.id, "items": order_items, "catalog_items": [products[pid] for pid, _ in order_items if pid in products], "deducted": bool(stock_ok), "messages": sent, "area": area, "area_name": area_name, "total": total}
     save_orders()
 
-    # Покупателю бот в личный чат не пишет: статус заказа доступен в Mini App.
-
 
 @dp.message(CommandStart())
 async def start(m: Message, command: CommandObject, bot: Bot):
@@ -383,8 +381,6 @@ async def start(m: Message, command: CommandObject, bot: Bot):
             await process_order(m, bot, area, items)
             return
 
-    # /start используется только для регистрации пользователя.
-    # Информация о заказах и действиях доступна в Mini App; лишних сообщений нет.
     return
 
 
@@ -449,10 +445,7 @@ async def safe_edit(c: CallbackQuery, text, kb):
     try:
         await c.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     except Exception as e:
-        print("edit:", e)  # например, «message is not modified»
-
-
-# Управление остатками выполняется в Mini App, без сообщений в чате бота.
+        print("edit:", e)
 
 
 def is_staff(u):
@@ -485,7 +478,7 @@ async def on_order_decision(c: CallbackQuery, bot: Bot):
         else:
             if o:
                 items, deducted = [tuple(x) for x in o["items"]], o.get("deducted", False)
-            else:  # запись о заказе потеряна (бот перезапускался), берём из кнопки
+            else:
                 items = []
                 for s in filter(None, pairs.split("_")):
                     pid, q = s.rsplit("-", 1)
@@ -521,7 +514,6 @@ async def on_order_decision(c: CallbackQuery, bot: Bot):
             await c.message.edit_text(c.message.html_text + suffix, parse_mode="HTML", reply_markup=None)
         except Exception as e:
             print("edit:", e)
-    # Покупатель проверяет статус заказа в Mini App; личные сообщения не отправляем.
     await c.answer("Готово")
 
 
@@ -751,7 +743,6 @@ async def api_create_order(request):
                    "deducted":bool(stock_ok), "messages":sent, "area":area, "area_name":AREAS[area], "total":total,
                    "label":"Ожидает ответа"}
     save_orders()
-    # Не отправляем покупателю отдельное сообщение о создании заказа.
     return web.json_response({"ok":True,"id":oid,"status":"pending","preorder":has_preorder})
 
 
@@ -769,8 +760,6 @@ async def api_order_decision(request):
         if o.get("status") != "pending":
             return web.json_response({"error":"Заказ уже обработан"}, status=409)
         if decision == "accept":
-            # Обычно остаток резервируется при создании заказа. Если тогда GitHub
-            # был недоступен, списываем его сейчас — до подтверждения принятия.
             if not o.get("deducted"):
                 changes = {}
                 for pid, qty in o.get("items", []):
@@ -796,11 +785,10 @@ async def api_order_decision(request):
             return web.json_response({"error":"Неизвестное действие"}, status=400)
         o["decision_by"] = int(user["id"])
         save_orders()
-    # Статус заказа обновляется в Mini App без личных сообщений от бота.
     return web.json_response({"ok":True,"order":public_order(oid,o)})
 
 
-SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "[https://dirty-bot-d9t4.onrender.com]"
+SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://dirty-bot-d9t4.onrender.com"
 
 
 async def keep_alive():
@@ -854,7 +842,7 @@ async def main():
     BOT = bot
     me = await bot.get_me()
     print(f"=== БОТ @{me.username} УСПЕШНО ЗАПУЩЕН НА RENDER 24/7! ===")
-    keep_task = asyncio.create_task(keep_alive())  # ссылка нужна, чтобы задачу не удалил сборщик мусора
+    keep_task = asyncio.create_task(keep_alive())
     await dp.start_polling(bot)
 
 
