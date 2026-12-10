@@ -7,7 +7,7 @@ from aiogram.filters import Command, CommandStart, CommandObject
 from aiogram.types import (Message, ReplyKeyboardRemove, CallbackQuery, ReplyKeyboardMarkup,
                            KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton)
 
-TOKEN = os.environ.get("BOT_TOKEN", "9002124383:AAF5nJHNuB1gLodklJ552Lp3-oDEFeCynYM").strip()  # обязательно задать новый токен через переменные окружения
+TOKEN = os.environ.get("BOT_TOKEN", "9002124383:AAEueasVTj5GrbpawxE6mN_iFq35TwUovpQ").strip()  # обязательно задать новый токен через переменные окружения
 WEBAPP_URL = os.environ.get("WEBAPP_URL", "https://arturorehov2011-web.github.io/shop").rstrip("/")
 RAW_JSON_URL = "https://raw.githubusercontent.com/arturorehov2011-web/shop/main/products.json"
 ADMINS = [6981934499]
