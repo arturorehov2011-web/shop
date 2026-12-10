@@ -299,7 +299,6 @@ async def process_order(m: Message, bot: Bot, area: str, raw_items: list):
         lines.append(f"• [{cat}] {html.escape(p['name'])}{mark} × {qty} шт = {sub} ₽")
 
     if not lines:
-        await m.answer("Корзина пустая или выбранных товаров нет в наличии в этом районе.")
         return
 
     changes = {}
@@ -360,17 +359,7 @@ async def process_order(m: Message, bot: Bot, area: str, raw_items: list):
     ORDERS[oid] = {"status": "pending", "label": "Ожидает ответа", "buyer": u.id, "items": order_items, "catalog_items": [products[pid] for pid, _ in order_items if pid in products], "deducted": bool(stock_ok), "messages": sent, "area": area, "area_name": area_name, "total": total}
     save_orders()
 
-    reply = (
-        f"✅ <b>Заказ принят!</b>\n"
-        f"Район: <b>{area_name}</b>\n\n"
-        + "\n".join(lines)
-        + f"\n\n<b>Итого: {total} ₽</b>\n\n"
-        + f"📩 Напишите этому человеку по договору о времени и оплате: {worker_tag}"
-    )
-    if has_preorder:
-        reply += "\n\n⏳ В заказе есть товары по предзаказу, сроки уточняйте при переписке."
-
-    await m.answer(reply, parse_mode="HTML", reply_markup=boss_kb() if is_boss(m.from_user) else ReplyKeyboardRemove())
+    # Покупателю бот в личный чат не пишет: статус заказа доступен в Mini App.
 
 
 @dp.message(CommandStart())
@@ -394,16 +383,9 @@ async def start(m: Message, command: CommandObject, bot: Bot):
             await process_order(m, bot, area, items)
             return
 
-    uname = (m.from_user.username or "").lower()
-    all_staff = {w.lstrip("@").lower() for w in AREA_WORKERS.values()} | set(BOSSES)
-    staff_note = "\n\n✅ Твой аккаунт подключён к получению заказов!" if uname in all_staff else ""
-    if uname in BOSSES or m.from_user.id in ADMINS:
-        staff_note += "\n\n📦 Количество товаров меняется кнопкой «📦 Наличие товаров» внизу."
-
-    await m.answer(
-        "Привет! Этот бот сделан исключительно в развлекательной цели,ни к чему не призывает. Нажми синюю кнопку «Магазин» слева внизу, выбери товары и оформи заказ." + staff_note,
-        reply_markup=boss_kb() if is_boss(m.from_user) else ReplyKeyboardRemove(),
-    )
+    # /start используется только для регистрации пользователя.
+    # Информация о заказах и действиях доступна в Mini App; лишних сообщений нет.
+    return
 
 
 STOCK_BTN = "📦 Наличие товаров"
@@ -470,68 +452,7 @@ async def safe_edit(c: CallbackQuery, text, kb):
         print("edit:", e)  # например, «message is not modified»
 
 
-@dp.message(Command("stock"))
-@dp.message(F.text == STOCK_BTN)
-async def stock_cmd(m: Message):
-    save_user(m.from_user)
-    if not is_boss(m.from_user):
-        return
-    await m.answer("📦 <b>Количество товаров</b>\nВыбери раздел:", parse_mode="HTML", reply_markup=stock_cats_kb())
-
-
-@dp.callback_query(F.data.startswith("st:"))
-async def on_stock_cb(c: CallbackQuery):
-    if not is_boss(c.from_user):
-        await c.answer("Нет доступа", show_alert=True)
-        return
-    parts = c.data.split(":")
-    kind = parts[1]
-
-    if kind == "noop":
-        await c.answer()
-        return
-    if kind == "m":
-        await safe_edit(c, "📦 <b>Количество товаров</b>\nВыбери раздел:", stock_cats_kb())
-        await c.answer()
-        return
-
-    if kind in ("c", "p"):
-        catalog = await get_catalog()
-        if not catalog:
-            await c.answer("Не удалось загрузить товары", show_alert=True)
-            return
-        if kind == "c":
-            cat, page = parts[2], int(parts[3])
-            text, kb = stock_list_view([p for p in catalog if p.get("cat") == cat], cat, page)
-        else:
-            pid, cat, page = parts[2], parts[3], int(parts[4])
-            p = next((x for x in catalog if x.get("id") == pid), None)
-            if not p:
-                await c.answer("Товар не найден", show_alert=True)
-                return
-            text, kb = stock_item_view(p, cat, page)
-        await safe_edit(c, text, kb)
-        await c.answer()
-        return
-
-    if kind in ("a", "s"):
-        pid, d, cat, page = parts[2], parts[3], parts[4], int(parts[5])
-        delta = int(d)
-        who = f"@{c.from_user.username}" if c.from_user.username else str(c.from_user.id)
-        ok, res = await github_change_stock({pid: delta}, f"{pid} {'=' if kind == 's' else ''}{d} от {who}", warn=False, absolute=(kind == "s"))
-        if not ok:
-            await c.answer(str(res)[:190], show_alert=True)
-            return
-        p = res["products"].get(pid)
-        if not p:
-            await c.answer("Товар не найден", show_alert=True)
-            return
-        text, kb = stock_item_view(p, cat, page)
-        await safe_edit(c, text, kb)
-        await c.answer("Готово")
-        return
-
-    await c.answer()
+# Управление остатками выполняется в Mini App, без сообщений в чате бота.
 
 
 def is_staff(u):
@@ -600,11 +521,7 @@ async def on_order_decision(c: CallbackQuery, bot: Bot):
             await c.message.edit_text(c.message.html_text + suffix, parse_mode="HTML", reply_markup=None)
         except Exception as e:
             print("edit:", e)
-    if o.get("buyer"):
-        try:
-            await bot.send_message(o["buyer"], "✅ Продавец принял ваш заказ." if action == "ok" else "❌ Ваш заказ отклонён.")
-        except Exception:
-            pass
+    # Покупатель проверяет статус заказа в Mini App; личные сообщения не отправляем.
     await c.answer("Готово")
 
 
@@ -834,9 +751,7 @@ async def api_create_order(request):
                    "deducted":bool(stock_ok), "messages":sent, "area":area, "area_name":AREAS[area], "total":total,
                    "label":"Ожидает ответа"}
     save_orders()
-    try:
-        if BOT: await BOT.send_message(int(user["id"]), f"Заказ №{oid} отправлен. Статус смотрите в профиле магазина.")
-    except Exception: pass
+    # Не отправляем покупателю отдельное сообщение о создании заказа.
     return web.json_response({"ok":True,"id":oid,"status":"pending","preorder":has_preorder})
 
 
@@ -881,9 +796,7 @@ async def api_order_decision(request):
             return web.json_response({"error":"Неизвестное действие"}, status=400)
         o["decision_by"] = int(user["id"])
         save_orders()
-    if BOT and o.get("buyer"):
-        try: await BOT.send_message(int(o["buyer"]), f"Заказ №{oid}: {o['label']}.")
-        except Exception: pass
+    # Статус заказа обновляется в Mini App без личных сообщений от бота.
     return web.json_response({"ok":True,"order":public_order(oid,o)})
 
 

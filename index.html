@@ -193,7 +193,7 @@
   <header class="shophead">
     <button class="profile-open" id="profileOpen" aria-label="Профиль" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.1 3.3-6 8-6s7.4 1.9 8 6"/></svg></button>
     <h1 class="logo">dirtyshopp<span>27</span></h1>
-    <p class="sub">Выберите товары. Цену, время и место встречи согласуете с админом.</p>
+    <p class="sub">Выберите товары и оформите заказ. Детали заказа уточните с сотрудником.</p>
   </header>
   <div class="tabs" id="tabs"></div>
   <div id="subtabs"></div>
@@ -209,7 +209,7 @@
 <div class="overlay" id="overlay">
   <div class="sheet" role="dialog" aria-modal="true" aria-label="Выбор района">
     <h2>Выберите район</h2>
-    <p class="hint">Заказ оформляется на один район. Недоступны районы, где нет части выбранных товаров.</p>
+    <p class="hint">Один заказ оформляется для одного района. Выберите район, где доступны все товары из корзины.</p>
     <div id="opts"></div>
     <div id="note"></div>
     <button class="btn" id="confirm" type="button" disabled>Отправить заказ</button>
@@ -220,7 +220,7 @@
 
 <div class="overlay profile-overlay" id="profileOverlay">
  <section class="sheet profile-sheet" role="dialog" aria-modal="true" aria-label="Профиль">
-  <div class="profile-top"><div><h2>Профиль</h2><p class="hint" id="profileIdentity">Загрузка Telegram-профиля…</p></div><button class="profile-close" id="profileClose" aria-label="Закрыть">×</button></div>
+  <div class="profile-top"><div><h2>Профиль</h2><p class="hint" id="profileIdentity">Подключаем профиль Telegram…</p></div><button class="profile-close" id="profileClose" aria-label="Закрыть">×</button></div>
   <div class="profile-tabs" id="profileTabs"><button class="tab" data-profile-tab="favorites" aria-pressed="true">Избранное</button><button class="tab" data-profile-tab="history" aria-pressed="false">Покупки</button><button class="tab" data-profile-tab="active" aria-pressed="false">Заказы</button><button class="tab staff-tab" data-profile-tab="staff" aria-pressed="false" hidden>Для сотрудников</button></div>
   <div id="profileContent"><div class="empty">Загрузка…</div></div>
  </section>
@@ -728,13 +728,13 @@ function renderProfile(){
  var root=document.getElementById("profileContent"), html="";
  if(profileTab==="favorites"){
   var favs=products.filter(function(p){return isFavorite(p.id);});
-  html=favs.length?favs.map(function(p){return '<div class="profile-row"><div><b>'+esc(p.name)+'</b><small>'+esc(p.price)+' ₽</small></div><div class="mini-actions"><button class="mini-btn" data-goto="'+esc(p.id)+'">К товару</button><button class="mini-btn" data-remove-fav="'+esc(p.id)+'">Убрать</button></div></div>';}).join(""):'<div class="profile-empty">В избранном пока пусто</div>';
+  html=favs.length?favs.map(function(p){return '<div class="profile-row"><div><b>'+esc(p.name)+'</b><small>'+esc(p.price)+' ₽</small></div><div class="mini-actions"><button class="mini-btn" data-goto="'+esc(p.id)+'">К товару</button><button class="mini-btn" data-remove-fav="'+esc(p.id)+'">Убрать</button></div></div>';}).join(""):'<div class="profile-empty">Здесь пока нет избранных товаров</div>';
  } else if(profileTab==="history"||profileTab==="active"){
   var list=(profileData.orders||[]).filter(function(o){return profileTab==="active"?(o.status==="pending"):(o.status!=="pending");});
-  html=list.length?list.map(orderHTML).join(""):'<div class="profile-empty">Заказов пока нет</div>';
+  html=list.length?list.map(orderHTML).join(""):'<div class="profile-empty">Здесь пока нет заказов</div>';
  } else if(profileTab==="staff"){
   var list=(profileData.staff_orders||[]).filter(function(o){return o.status==="pending";});
-  html='<h3 class="stock-head">Новые заказы</h3>'+(list.length?list.map(function(o){return orderHTML(o)+ '<div class="profile-row"><div class="mini-actions"><button class="mini-btn" data-decision="accept" data-order="'+esc(o.id)+'">Принять</button><button class="mini-btn" data-decision="reject" data-order="'+esc(o.id)+'">Отклонить</button></div></div>';}).join(""):'<div class="profile-empty">Новых заказов нет</div>');
+  html='<h3 class="stock-head">Новые заказы</h3>'+(list.length?list.map(function(o){return orderHTML(o)+ '<div class="profile-row"><div class="mini-actions"><button class="mini-btn" data-decision="accept" data-order="'+esc(o.id)+'">Принять</button><button class="mini-btn" data-decision="reject" data-order="'+esc(o.id)+'">Отклонить</button></div></div>';}).join(""):'<div class="profile-empty">Новых заказов пока нет</div>');
   html+='<h3 class="stock-head">➕ Добавить новый товар</h3><p class="hint">Создай карточку товара: она появится в общем каталоге магазина.</p><div class="profile-row" style="display:block"><div style="display:grid;gap:9px;width:100%"><input id="newProductName" class="profile-input" maxlength="100" placeholder="Название товара"><select id="newProductCat" class="profile-input">'+CATS.filter(function(c){return c.id!=="all";}).map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>';}).join('')+'</select><input id="newProductPrice" class="profile-input" type="number" min="0.01" step="0.01" placeholder="Цена, ₽"><input id="newProductStock" class="profile-input" type="number" min="0" step="1" value="0" placeholder="Начальный остаток"><input id="newProductImage" class="profile-input" type="url" placeholder="Ссылка на изображение (необязательно)"><button class="mini-btn" data-add-product style="width:100%">Добавить товар в каталог</button></div></div>';
   if(profileData.can_manage_stock){
    html+='<h3 class="stock-head">📦 Добавить товар в наличие / изменить остаток</h3><p class="hint">Выбери категорию и нажми +1 или +5 рядом с товаром, чтобы добавить количество на склад.</p><div class="stock-cats">'+CATS.filter(function(c){return c.id!=="all";}).map(function(c){return '<button class="mini-btn '+(stockCategory===c.id?'selected':'')+'" data-stock-cat="'+c.id+'">'+esc(c.name)+'</button>';}).join('')+'</div>';
