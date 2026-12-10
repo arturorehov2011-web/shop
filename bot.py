@@ -1,4 +1,4 @@
-import asyncio, base64, hashlib, hmac, html, json, os, time
+import asyncio, base64, hashlib, hmac, html, json, os, time, math
 from urllib.parse import parse_qsl
 import aiohttp
 from aiohttp import web
@@ -168,6 +168,52 @@ async def get_catalog():
             print("get_catalog:", e)
     products = await load_products()
     return list(products.values())
+
+
+async def github_add_product(product, reason):
+    """Добавляет новый товар в products.json через GitHub Contents API."""
+    if not GITHUB_TOKEN:
+        return False, "На Render не задан GITHUB_TOKEN"
+    try:
+        async with stock_lock:
+            async with aiohttp.ClientSession(headers=_gh_headers(), timeout=aiohttp.ClientTimeout(total=20)) as session:
+                for _ in range(3):
+                    async with session.get(_gh_api(), params={"ref": GITHUB_BRANCH}) as response:
+                        if response.status == 401:
+                            return False, await _gh_401(response)
+                        if response.status != 200:
+                            return False, f"GitHub ответил {response.status} при чтении каталога"
+                        meta = await response.json()
+                    raw = base64.b64decode(meta["content"]).decode("utf-8")
+                    try:
+                        catalog = json.loads(raw)
+                    except Exception:
+                        return False, "Не удалось разобрать products.json: проверь формат файла"
+                    if not isinstance(catalog, list):
+                        return False, "Ожидался список товаров в products.json"
+                    if any(str(item.get("id")) == str(product["id"]) for item in catalog if isinstance(item, dict)):
+                        return False, "Товар с таким ID уже существует, попробуйте ещё раз"
+                    catalog.append(product)
+                    updated = "[\n" + ",\n".join(json.dumps(item, ensure_ascii=False, separators=(",", ":")) for item in catalog) + "\n]\n"
+                    body = {
+                        "message": f"catalog: {reason}"[:200],
+                        "content": base64.b64encode(updated.encode("utf-8")).decode("ascii"),
+                        "sha": meta["sha"],
+                        "branch": GITHUB_BRANCH,
+                    }
+                    async with session.put(_gh_api(), json=body) as response:
+                        if response.status in (200, 201):
+                            return True, product
+                        if response.status == 409:
+                            continue
+                        if response.status == 401:
+                            return False, await _gh_401(response)
+                        if response.status in (403, 404):
+                            return False, "У GITHUB_TOKEN нет прав Contents: Read and write для репозитория"
+                        return False, f"GitHub ответил {response.status} при сохранении товара"
+        return False, "Каталог одновременно изменялся, попробуйте ещё раз"
+    except Exception as exc:
+        return False, f"Ошибка связи с GitHub: {exc}"
 
 
 def load_users():
@@ -600,11 +646,67 @@ def api_user(request):
 
 
 def staff_for_area(user, area=None):
-    username = (user.get("username") or "").lower().lstrip("@")
-    if int(user.get("id", 0)) in ADMINS or username in BOSSES:
+    username = (user.get("username") or "").strip().lower().lstrip("@")
+    try:
+        user_id = int(user.get("id", 0))
+    except (TypeError, ValueError):
+        user_id = 0
+    bosses = {str(x).strip().lower().lstrip("@") for x in BOSSES}
+    if user_id in ADMINS or username in bosses:
         return True
-    workers = {w.lstrip("@").lower(): a for a, w in AREA_WORKERS.items()}
+    workers = {str(w).strip().lower().lstrip("@"): a for a, w in AREA_WORKERS.items()}
     return username in workers and (area is None or workers[username] == area)
+
+
+def can_manage_stock(user):
+    """Только администраторы и руководители могут менять остатки, как в Telegram-боте."""
+    username = (user.get("username") or "").strip().lower().lstrip("@")
+    try:
+        user_id = int(user.get("id", 0))
+    except (TypeError, ValueError):
+        user_id = 0
+    bosses = {str(x).strip().lower().lstrip("@") for x in BOSSES}
+    return user_id in ADMINS or username in bosses
+
+
+async def api_staff_products(request):
+    user = api_user(request)
+    if not can_manage_stock(user):
+        return web.json_response({"error": "Нет доступа к управлению остатками"}, status=403)
+    catalog = await get_catalog()
+    if not catalog:
+        return web.json_response({"error": "Не удалось загрузить каталог товаров"}, status=503)
+    products = [{"id": p.get("id"), "name": p.get("name", p.get("id")),
+                 "cat": p.get("cat", ""), "stock": p.get("stock", 1)} for p in catalog]
+    return web.json_response({"products": products})
+
+
+async def api_staff_update_stock(request):
+    user = api_user(request)
+    if not can_manage_stock(user):
+        return web.json_response({"error": "Нет доступа к управлению остатками"}, status=403)
+    pid = request.match_info["pid"]
+    try:
+        data = await request.json()
+        mode = data.get("mode")
+        value = int(data.get("value"))
+    except (ValueError, TypeError):
+        return web.json_response({"error": "Укажите корректное количество"}, status=400)
+    if mode not in ("delta", "set") or value < 0 and mode == "set":
+        return web.json_response({"error": "Некорректное действие"}, status=400)
+    catalog = await get_catalog()
+    if not any(p.get("id") == pid for p in catalog):
+        return web.json_response({"error": "Товар не найден"}, status=404)
+    who = "@" + user["username"] if user.get("username") else str(user.get("id"))
+    ok, result = await github_change_stock({pid: value}, f"управление остатком из Mini App от {who}",
+                                           warn=False, absolute=(mode == "set"))
+    if not ok:
+        return web.json_response({"error": str(result)}, status=503)
+    product = result.get("products", {}).get(pid)
+    if product is None:
+        fresh = await get_catalog()
+        product = next((p for p in fresh if p.get("id") == pid), None)
+    return web.json_response({"ok": True, "id": pid, "stock": (product or {}).get("stock", 1)})
 
 
 def public_order(oid, o):
@@ -616,6 +718,51 @@ def public_order(oid, o):
     return {"id": oid, "status": o.get("status", "pending"), "label": o.get("label", "Ожидает ответа"),
             "area_name": o.get("area_name", ""), "total": o.get("total", 0), "items": items,
             "buyer": o.get("buyer"), "area": o.get("area")}
+
+
+async def api_staff_add_product(request):
+    user = api_user(request)
+    if not staff_for_area(user):
+        return web.json_response({"error": "Добавлять товары могут только сотрудники"}, status=403)
+    try:
+        data = await request.json()
+        name = str(data.get("name", "")).strip()
+        cat = str(data.get("cat", "")).strip()
+        price = float(data.get("price"))
+        raw_stock = float(data.get("stock", 0))
+        if not raw_stock.is_integer():
+            raise ValueError("stock must be an integer")
+        stock = int(raw_stock)
+        image_url = str(data.get("image", "")).strip()
+    except (ValueError, TypeError):
+        return web.json_response({"error": "Проверьте цену и количество"}, status=400)
+    allowed_cats = set(CAT_NAMES)
+    if not name or len(name) > 100:
+        return web.json_response({"error": "Введите название товара (до 100 символов)"}, status=400)
+    if cat not in allowed_cats:
+        return web.json_response({"error": "Выберите категорию"}, status=400)
+    if not math.isfinite(price) or price <= 0 or price > 10000000 or stock < 0 or stock > 1000000:
+        return web.json_response({"error": "Цена должна быть больше нуля, количество — от 0"}, status=400)
+    if image_url and (not image_url.startswith("https://") or len(image_url) > 1000):
+        return web.json_response({"error": "Ссылка на изображение должна начинаться с https://"}, status=400)
+    catalog = await get_catalog()
+    existing = {str(item.get("id")) for item in catalog if isinstance(item, dict)}
+    base = "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-")[:40] or "product"
+    pid, suffix = base, 2
+    while pid in existing:
+        pid = f"{base}-{suffix}"
+        suffix += 1
+    status = "in_stock" if stock > 0 else "out"
+    product = {
+        "id": pid, "cat": cat, "name": name, "price": price, "image": image_url,
+        "stock": stock, "status": status,
+        "areas": {area: status for area in AREAS},
+    }
+    who = "@" + user["username"] if user.get("username") else str(user.get("id"))
+    ok, result = await github_add_product(product, f"добавлен товар {name} из Mini App от {who}")
+    if not ok:
+        return web.json_response({"error": str(result)}, status=503)
+    return web.json_response({"ok": True, "product": product})
 
 
 async def api_profile(request):
@@ -631,7 +778,7 @@ async def api_profile(request):
         for oid, o in ORDERS.items():
             if o.get("status") == "pending" and (assigned is None or o.get("area") == assigned):
                 staff_orders.append(public_order(oid, o))
-    return web.json_response({"user": user, "orders": mine, "staff": staff, "staff_orders": staff_orders})
+    return web.json_response({"user": user, "orders": mine, "staff": staff, "staff_orders": staff_orders, "can_manage_stock": can_manage_stock(user)})
 
 
 async def api_create_order(request):
@@ -642,7 +789,11 @@ async def api_create_order(request):
     if area not in AREAS:
         return web.json_response({"error": "Выберите корректный район"}, status=400)
     raw_items = data.get("items") or []
+    if not isinstance(raw_items, list) or not raw_items:
+        return web.json_response({"error": "Корзина пуста. Добавьте товары и повторите заказ."}, status=400)
     catalog = await load_products()
+    if not catalog:
+        return web.json_response({"error": "Не удалось загрузить каталог товаров с GitHub. Проверьте доступность products.json и URL каталога в настройках бота."}, status=503)
     lines, order_items, total, has_preorder = [], [], 0, False
     catalog_items = []
     for it in raw_items:
@@ -664,7 +815,7 @@ async def api_create_order(request):
         has_preorder = has_preorder or st == "preorder"
         lines.append(f"• [{CAT_NAMES.get(product.get('cat'), '')}] {html.escape(product.get('name', pid))}{mark} × {qty} шт = {subtotal} ₽")
     if not lines:
-        return web.json_response({"error": "Корзина пуста или товары недоступны в выбранном районе"}, status=400)
+        return web.json_response({"error": "Выбранные товары сейчас недоступны в этом районе или их ID не найдены в каталоге. Обновите страницу и попробуйте снова."}, status=400)
     changes = {}
     for pid, qty in order_items: changes[pid] = changes.get(pid, 0) - qty
     stock_ok, stock_res = await github_change_stock(changes, f"заказ из Mini App, {AREAS[area]}")
@@ -713,6 +864,21 @@ async def api_order_decision(request):
         if o.get("status") != "pending":
             return web.json_response({"error":"Заказ уже обработан"}, status=409)
         if decision == "accept":
+            # Обычно остаток резервируется при создании заказа. Если тогда GitHub
+            # был недоступен, списываем его сейчас — до подтверждения принятия.
+            if not o.get("deducted"):
+                changes = {}
+                for pid, qty in o.get("items", []):
+                    changes[pid] = changes.get(pid, 0) - int(qty)
+                ok, res = await github_change_stock(
+                    changes, f"заказ {oid} принят через Mini App", warn=False
+                )
+                if not ok:
+                    return web.json_response(
+                        {"error": "Не удалось списать остатки при принятии заказа: " + str(res)},
+                        status=503,
+                    )
+                o["deducted"] = True
             o["status"], o["label"] = "accepted", "Принят"
         elif decision == "reject":
             if o.get("deducted"):
@@ -731,7 +897,7 @@ async def api_order_decision(request):
     return web.json_response({"ok":True,"order":public_order(oid,o)})
 
 
-SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://dirtyurw_bot"
+SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://DIRTSHOP5_bot"
 
 
 async def keep_alive():
@@ -769,6 +935,9 @@ async def main():
     app = web.Application(middlewares=[cors])
     app.router.add_get("/", handle_ping)
     app.router.add_get("/api/profile", api_profile)
+    app.router.add_get("/api/staff/products", api_staff_products)
+    app.router.add_post("/api/staff/products", api_staff_add_product)
+    app.router.add_post("/api/staff/products/{pid}/stock", api_staff_update_stock)
     app.router.add_post("/api/orders", api_create_order)
     app.router.add_post("/api/orders/{oid}/decision", api_order_decision)
     app.router.add_options("/api/{tail:.*}", handle_ping)

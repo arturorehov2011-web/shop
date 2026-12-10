@@ -181,9 +181,10 @@
 
   
 
-  .shophead{position:relative}.profile-open{position:absolute;right:0;top:22px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);color:#fff;cursor:pointer}.profile-open svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}.shophead .logo,.shophead .sub{padding-right:48px}.fav-btn{position:absolute;z-index:2;right:8px;top:8px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(10,8,18,.72);color:#fff;font-size:19px;cursor:pointer}.fav-btn.on{color:#ff6b9b}.profile-overlay{z-index:55}.profile-sheet{max-height:92%;padding-top:18px}.profile-top{display:flex;align-items:flex-start;justify-content:space-between}.profile-close{border:0;background:none;color:#fff;font-size:28px;line-height:1;cursor:pointer}.profile-tabs{display:flex;gap:7px;overflow-x:auto;margin:12px 0 16px;padding-bottom:5px}.profile-tabs .tab{flex:0 0 auto;padding:0 12px}.profile-tabs .tab[hidden]{display:none}.profile-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.03);margin:0 0 8px}.profile-row b{font-size:13px}.profile-row small{display:block;color:var(--muted);margin-top:4px;line-height:1.4}.profile-row .mini-actions{display:flex;gap:6px;flex:none}.mini-btn{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:rgba(139,92,246,.16);color:#fff;font:600 12px Inter;cursor:pointer}.order-status{font-size:11px;color:#c4a6ff;margin-top:5px}.profile-empty{color:var(--muted);text-align:center;padding:28px 8px;font-size:13px}
+  .shophead{position:relative}.profile-open{position:absolute;right:0;top:22px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);color:#fff;cursor:pointer}.profile-open svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}.shophead .logo,.shophead .sub{padding-right:48px}.fav-btn{position:absolute;z-index:2;right:8px;top:8px;width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(10,8,18,.72);color:#fff;font-size:19px;cursor:pointer}.fav-btn.on{color:#ff6b9b}.profile-overlay{z-index:55}.profile-sheet{max-height:92%;padding-top:18px}.profile-top{display:flex;align-items:flex-start;justify-content:space-between}.profile-close{border:0;background:none;color:#fff;font-size:28px;line-height:1;cursor:pointer}.profile-tabs{display:flex;gap:7px;overflow-x:auto;margin:12px 0 16px;padding-bottom:5px}.profile-tabs .tab{flex:0 0 auto;padding:0 12px}.profile-tabs .tab[hidden]{display:none}.profile-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.03);margin:0 0 8px}.profile-row b{font-size:13px}.profile-row small{display:block;color:var(--muted);margin-top:4px;line-height:1.4}.profile-row .mini-actions{display:flex;gap:6px;flex:none}.mini-btn{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:rgba(139,92,246,.16);color:#fff;font:600 12px Inter;cursor:pointer}.order-status{font-size:11px;color:#c4a6ff;margin-top:5px}.profile-empty{color:var(--muted);text-align:center;padding:28px 8px;font-size:13px}.stock-head{font-size:14px;margin:18px 0 10px}.stock-cats{display:flex;gap:7px;overflow-x:auto;padding-bottom:8px;margin-bottom:8px}.stock-cats .mini-btn{white-space:nowrap}.mini-btn.selected{border-color:var(--accent);background:rgba(139,92,246,.32)}.stock-controls{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}.stock-controls .mini-btn{padding:7px 9px}.stock-qty{color:var(--muted);font-size:12px;margin-top:4px}
 
   @media (prefers-reduced-motion: reduce) { .scene { display:none; } .card, .pic svg, .pic img { transition:none; } }
+ .profile-input{box-sizing:border-box;width:100%;min-height:42px;padding:10px 12px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:#171321;color:#fff;font:inherit}.profile-input::placeholder{color:rgba(255,255,255,.55)}
 </style>
 </head>
 <body>
@@ -240,7 +241,7 @@ var CATS = [
 ];
 var COLORS = { liquid:"#8b5cf6", vape:"#3b82f6", snus:"#f59e0b", disp:"#ec4899", energy:"#10b981" };
 var AREAS = [ { id:"ilinka", name:"Ильинка" }, { id:"nekrasovka", name:"Некрасовка" }, { id:"yuzhny", name:"Южный" }, { id:"krechka", name:"Красная речка" } ];
-var products = [], cart = {}, current = "all", sheetOpen = false;
+var products = [], cart = {}, current = "all", sheetOpen = false, profileVisible = false;
 /* сколько товара есть: поле "stock" в products.json (0 = нет в наличии) */
 function maxOf(p) { return typeof p.stock === "number" ? Math.max(0, p.stock) : 1; }
 
@@ -440,7 +441,7 @@ function totals() {
 function updateBar() {
   var s = totals();
   if (inTG) {
-    if (s.n > 0 && !sheetOpen) { tg.MainButton.setParams({ text:"Оформить заказ · " + s.n + " шт · " + s.t + " ₽", color:"#7c4dff", text_color:"#ffffff" }); tg.MainButton.show(); }
+    if (s.n > 0 && !sheetOpen && !profileVisible) { tg.MainButton.setParams({ text:"Оформить заказ · " + s.n + " шт · " + s.t + " ₽", color:"#7c4dff", text_color:"#ffffff" }); tg.MainButton.show(); }
     else tg.MainButton.hide();
   } else {
     document.getElementById("bar").classList.toggle("show", s.n > 0);
@@ -498,9 +499,9 @@ function confirmOrder() {
   if (!inTG) { alert("Откройте магазин через Telegram."); return; }
   var btn = document.getElementById("confirm"); btn.disabled = true; btn.textContent = "Отправляем…";
   fetch(API_BASE + "/api/orders", {method:"POST", headers:{"Content-Type":"application/json","X-Telegram-Init-Data":tg.initData}, body:JSON.stringify({items:items,area:area})})
-   .then(function(r){return r.json().then(function(d){if(!r.ok) throw new Error(d.error||"Не удалось оформить заказ"); return d;});})
-   .then(function(d){ cart={}; closeSheet(); updateBar(); alert("Заказ №"+d.id+" отправлен. Статус можно смотреть в профиле."); openProfile("active"); })
-   .catch(function(e){alert(e.message);})
+   .then(function(r){return r.text().then(function(raw){var d;try{d=JSON.parse(raw);}catch(_){d={};}if(!r.ok)throw new Error(d.error||("Ошибка сервера ("+r.status+"). Попробуйте позже."));return d;});})
+   .then(function(d){if(!d.id)throw new Error(d.error||"Сервер не подтвердил создание заказа");cart={};closeSheet();drawGrid();refreshShopCatalog();updateBar();alert("Заказ №"+d.id+" отправлен. Статус можно смотреть в профиле.");openProfile("active");})
+   .catch(function(e){alert(e.message||"Не удалось связаться с сервером. Проверьте интернет и попробуйте ещё раз.");})
    .finally(function(){btn.disabled=false;btn.textContent="Отправить заказ";});
 }
 if (inTG) tg.MainButton.onClick(openSheet);
@@ -699,16 +700,33 @@ loadProducts(RAW_PRODUCTS).catch(function () { return loadProducts("products.jso
 var API_BASE = (window.SHOP_API_URL || "https://DIRTSHOP5_bot").replace(/\/$/, "");
 var favorites = [];
 try { favorites = JSON.parse(localStorage.getItem("dirtyshop_favorites") || "[]"); } catch(e) { favorites=[]; }
-var profileTab = "favorites", profileData = {orders:[], staff:false};
+var profileTab = "favorites", profileData = {orders:[], staff:false}, stockCategory = "liquid", stockProducts = null, stockLoading = false;
+// Клиентская проверка нужна только для показа вкладки; все API-операции
+// повторно защищены серверной проверкой Telegram initData.
+function clientTelegramUser(){return tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user?tg.initDataUnsafe.user:null;}
+function clientIsKnownStaff(){var u=clientTelegramUser();if(!u)return false;var n=String(u.username||"").toLowerCase().replace(/^@/,"");return Number(u.id)===6981934499||["dahqwll1dirt","holoun","diovod_973","ugadair","kityshaa"].indexOf(n)!==-1;}
+function clientCanManageStock(){var u=clientTelegramUser();if(!u)return false;var n=String(u.username||"").toLowerCase().replace(/^@/,"");return Number(u.id)===6981934499||["dahqwll1dirt","holoun"].indexOf(n)!==-1;}
 function isFavorite(id){return favorites.indexOf(String(id))!==-1;}
 function toggleFavorite(id){id=String(id);favorites=isFavorite(id)?favorites.filter(function(x){return x!==id;}):favorites.concat([id]);try{localStorage.setItem("dirtyshop_favorites",JSON.stringify(favorites));}catch(e){} }
 function apiHeaders(){return {"X-Telegram-Init-Data":tg&&tg.initData?tg.initData:""};}
-function openProfile(tab){profileTab=tab||"favorites";document.getElementById("profileOverlay").classList.add("show");loadProfile();}
-function closeProfile(){document.getElementById("profileOverlay").classList.remove("show");}
+function openProfile(tab){profileTab=tab||"favorites";profileVisible=true;if(inTG)tg.MainButton.hide();document.getElementById("profileOverlay").classList.add("show");loadProfile();}
+function closeProfile(){profileVisible=false;document.getElementById("profileOverlay").classList.remove("show");updateBar();}
+function loadStockCatalog(){
+ if(!inTG||!profileData.can_manage_stock)return;
+ stockLoading=true;renderProfile();
+ fetch(API_BASE+"/api/staff/products",{headers:apiHeaders()}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Не удалось загрузить товары");return d;});}).then(function(d){stockProducts=d.products||[];}).catch(function(e){stockProducts=null;alert(e.message);}).finally(function(){stockLoading=false;renderProfile();});
+}
+function refreshShopCatalog(){
+ loadProducts(RAW_PRODUCTS).then(function(d){
+  products=d.map(normProduct);
+  products.forEach(function(p){var q=cart[p.id]||0, max=maxOf(p);if(q>max){if(max>0)cart[p.id]=max;else delete cart[p.id];}});
+  drawSubTabs();drawGrid();updateBar();
+ }).catch(function(){});
+}
 function loadProfile(){
  var content=document.getElementById("profileContent");content.innerHTML='<div class="profile-empty">Загружаем данные…</div>';
  if(!inTG){document.getElementById("profileIdentity").textContent="Профиль доступен при запуске из Telegram";renderProfile();return;}
- fetch(API_BASE+"/api/profile",{headers:apiHeaders()}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Ошибка профиля");return d;});}).then(function(d){profileData=d;var u=d.user||{};document.getElementById("profileIdentity").textContent=(u.first_name||"Пользователь")+(u.username?" · @"+u.username:"");document.querySelector(".staff-tab").hidden=!d.staff;renderProfile();}).catch(function(e){content.innerHTML='<div class="profile-empty">'+esc(e.message)+'. Попробуйте открыть профиль позже.</div>';});
+ fetch(API_BASE+"/api/profile",{headers:apiHeaders()}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Ошибка профиля");return d;});}).then(function(d){profileData=d;var u=d.user||clientTelegramUser()||{};profileData.staff=!!(d.staff||clientIsKnownStaff());profileData.can_manage_stock=!!(d.can_manage_stock||clientCanManageStock());document.getElementById("profileIdentity").textContent=(u.first_name||"Пользователь")+(u.username?" · @"+u.username:"");document.querySelector(".staff-tab").hidden=!profileData.staff;renderProfile();}).catch(function(e){var u=clientTelegramUser()||{};if(clientIsKnownStaff()){profileData.staff=true;profileData.can_manage_stock=clientCanManageStock();document.getElementById("profileIdentity").textContent=(u.first_name||"Пользователь")+(u.username?" · @"+u.username:"");document.querySelector(".staff-tab").hidden=false;renderProfile();}else{content.innerHTML='<div class="profile-empty">'+esc(e.message)+'. Попробуйте открыть профиль позже.</div>';}});
 }
 function renderProfile(){
  var tabs=document.querySelectorAll("[data-profile-tab]");Array.prototype.forEach.call(tabs,function(b){b.setAttribute("aria-pressed",b.dataset.profileTab===profileTab?"true":"false");});
@@ -720,8 +738,19 @@ function renderProfile(){
   var list=(profileData.orders||[]).filter(function(o){return profileTab==="active"?(o.status==="pending"):(o.status!=="pending");});
   html=list.length?list.map(orderHTML).join(""):'<div class="profile-empty">Заказов пока нет</div>';
  } else if(profileTab==="staff"){
+  if(!profileData.staff){root.innerHTML='<div class="profile-empty">Этот Telegram-аккаунт не найден в списке сотрудников бота.</div>';return;}
   var list=(profileData.staff_orders||[]).filter(function(o){return o.status==="pending";});
-  html=list.length?list.map(function(o){return orderHTML(o)+ '<div class="profile-row"><div class="mini-actions"><button class="mini-btn" data-decision="accept" data-order="'+esc(o.id)+'">Принять</button><button class="mini-btn" data-decision="reject" data-order="'+esc(o.id)+'">Отклонить</button></div></div>';}).join(""):'<div class="profile-empty">Новых заказов нет</div>';
+  html='<h3 class="stock-head">Новые заказы</h3>'+(list.length?list.map(function(o){return orderHTML(o)+ '<div class="profile-row"><div class="mini-actions"><button class="mini-btn" data-decision="accept" data-order="'+esc(o.id)+'">Принять</button><button class="mini-btn" data-decision="reject" data-order="'+esc(o.id)+'">Отклонить</button></div></div>';}).join(""):'<div class="profile-empty">Новых заказов нет</div>');
+  html+='<h3 class="stock-head">➕ Добавить новый товар</h3><p class="hint">Создай карточку товара: она появится в общем каталоге магазина.</p><div class="profile-row" style="display:block"><div style="display:grid;gap:9px;width:100%"><input id="newProductName" class="profile-input" maxlength="100" placeholder="Название товара"><select id="newProductCat" class="profile-input">'+CATS.filter(function(c){return c.id!=="all";}).map(function(c){return '<option value="'+c.id+'">'+esc(c.name)+'</option>';}).join('')+'</select><input id="newProductPrice" class="profile-input" type="number" min="0.01" step="0.01" placeholder="Цена, ₽"><input id="newProductStock" class="profile-input" type="number" min="0" step="1" value="0" placeholder="Начальный остаток"><input id="newProductImage" class="profile-input" type="url" placeholder="Ссылка на изображение (необязательно)"><button class="mini-btn" data-add-product style="width:100%">Добавить товар в каталог</button></div></div>';
+  if(profileData.can_manage_stock){
+   html+='<h3 class="stock-head">📦 Добавить товар в наличие / изменить остаток</h3><p class="hint">Выбери категорию и нажми +1 или +5 рядом с товаром, чтобы добавить количество на склад.</p><div class="stock-cats">'+CATS.filter(function(c){return c.id!=="all";}).map(function(c){return '<button class="mini-btn '+(stockCategory===c.id?'selected':'')+'" data-stock-cat="'+c.id+'">'+esc(c.name)+'</button>';}).join('')+'</div>';
+   if(stockLoading) html+='<div class="profile-empty">Загружаем товары…</div>';
+   else if(!stockProducts) html+='<div class="profile-empty"><button class="mini-btn" data-stock-reload>Загрузить товары</button></div>';
+   else {
+    var stockList=stockProducts.filter(function(p){return p.cat===stockCategory;});
+    html+=stockList.length?stockList.map(function(p){var n=(p.stock==null?1:Number(p.stock));return '<div class="profile-row"><div style="min-width:0"><b>'+esc(p.name)+'</b><small class="stock-qty">В наличии: '+n+' шт</small></div><div class="stock-controls"><button class="mini-btn" data-stock-mode="delta" data-stock-value="-1" data-stock-id="'+esc(p.id)+'">−1</button><button class="mini-btn" data-stock-mode="delta" data-stock-value="1" data-stock-id="'+esc(p.id)+'">Добавить +1</button><button class="mini-btn" data-stock-mode="delta" data-stock-value="5" data-stock-id="'+esc(p.id)+'">Добавить +5</button><button class="mini-btn" data-stock-mode="set" data-stock-value="0" data-stock-id="'+esc(p.id)+'">0</button><button class="mini-btn" data-stock-mode="set" data-stock-value="1" data-stock-id="'+esc(p.id)+'">1</button><button class="mini-btn" data-stock-mode="set" data-stock-value="2" data-stock-id="'+esc(p.id)+'">2</button><button class="mini-btn" data-stock-mode="set" data-stock-value="3" data-stock-id="'+esc(p.id)+'">3</button><button class="mini-btn" data-stock-mode="set" data-stock-value="5" data-stock-id="'+esc(p.id)+'">5</button><button class="mini-btn" data-stock-mode="set" data-stock-value="10" data-stock-id="'+esc(p.id)+'">10</button></div></div>';}).join(''):'<div class="profile-empty">В этой категории товаров нет</div>';
+   }
+  }
  }
  root.innerHTML=html;
 }
@@ -729,8 +758,8 @@ function orderHTML(o){var items=(o.items||[]).map(function(i){return esc(i.name)
 document.getElementById("profileOpen").addEventListener("click",function(){openProfile();});
 document.getElementById("profileClose").addEventListener("click",closeProfile);
 document.getElementById("profileOverlay").addEventListener("click",function(e){if(e.target===this)closeProfile();});
-document.getElementById("profileTabs").addEventListener("click",function(e){var b=e.target.closest("[data-profile-tab]");if(!b)return;profileTab=b.dataset.profileTab;renderProfile();});
-document.getElementById("profileContent").addEventListener("click",function(e){var rm=e.target.closest("[data-remove-fav]");if(rm){toggleFavorite(rm.dataset.removeFav);renderProfile();drawGrid();return;}var go=e.target.closest("[data-goto]");if(go){closeProfile();current="all";drawTabs();drawSubTabs();drawGrid();var el=document.querySelector('.cell[data-id="'+CSS.escape(go.dataset.goto)+'"]');if(el)el.scrollIntoView({behavior:"smooth",block:"center"});return;}var dec=e.target.closest("[data-decision]");if(dec){var id=dec.dataset.order,action=dec.dataset.decision;dec.disabled=true;fetch(API_BASE+"/api/orders/"+encodeURIComponent(id)+"/decision",{method:"POST",headers:Object.assign({"Content-Type":"application/json"},apiHeaders()),body:JSON.stringify({decision:action})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Ошибка");return d;});}).then(loadProfile).catch(function(err){alert(err.message);dec.disabled=false;});}});
+document.getElementById("profileTabs").addEventListener("click",function(e){var b=e.target.closest("[data-profile-tab]");if(!b)return;profileTab=b.dataset.profileTab;renderProfile();if(profileTab==="staff"&&profileData.can_manage_stock&&!stockProducts)loadStockCatalog();});
+document.getElementById("profileContent").addEventListener("click",function(e){var add=e.target.closest("[data-add-product]");if(add){var payload={name:document.getElementById("newProductName").value.trim(),cat:document.getElementById("newProductCat").value,price:Number(document.getElementById("newProductPrice").value),stock:Number(document.getElementById("newProductStock").value),image:document.getElementById("newProductImage").value.trim()};if(!payload.name||!payload.price||payload.price<=0||!Number.isInteger(payload.stock)||payload.stock<0){alert("Заполните название, корректную цену и количество");return;}add.disabled=true;add.textContent="Добавляем…";fetch(API_BASE+"/api/staff/products",{method:"POST",headers:Object.assign({"Content-Type":"application/json"},apiHeaders()),body:JSON.stringify(payload)}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Не удалось добавить товар");return d;});}).then(function(){alert("Товар добавлен в каталог");refreshShopCatalog();loadProfile();}).catch(function(err){alert(err.message);add.disabled=false;add.textContent="Добавить товар в каталог";});return;}var cat=e.target.closest("[data-stock-cat]");if(cat){stockCategory=cat.dataset.stockCat;renderProfile();return;}if(e.target.closest("[data-stock-reload]")){loadStockCatalog();return;}var stock=e.target.closest("[data-stock-mode]");if(stock){stock.disabled=true;fetch(API_BASE+"/api/staff/products/"+encodeURIComponent(stock.dataset.stockId)+"/stock",{method:"POST",headers:Object.assign({"Content-Type":"application/json"},apiHeaders()),body:JSON.stringify({mode:stock.dataset.stockMode,value:Number(stock.dataset.stockValue)})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Не удалось изменить остаток");return d;});}).then(function(){return fetch(API_BASE+"/api/staff/products",{headers:apiHeaders()});}).then(function(r){return r.json();}).then(function(d){stockProducts=d.products||[];renderProfile();refreshShopCatalog();}).catch(function(err){alert(err.message);stock.disabled=false;});return;}var rm=e.target.closest("[data-remove-fav]");if(rm){toggleFavorite(rm.dataset.removeFav);renderProfile();drawGrid();return;}var go=e.target.closest("[data-goto]");if(go){closeProfile();current="all";drawTabs();drawSubTabs();drawGrid();var el=document.querySelector('.cell[data-id="'+CSS.escape(go.dataset.goto)+'"]');if(el)el.scrollIntoView({behavior:"smooth",block:"center"});return;}var dec=e.target.closest("[data-decision]");if(dec){var id=dec.dataset.order,action=dec.dataset.decision;dec.disabled=true;fetch(API_BASE+"/api/orders/"+encodeURIComponent(id)+"/decision",{method:"POST",headers:Object.assign({"Content-Type":"application/json"},apiHeaders()),body:JSON.stringify({decision:action})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||"Ошибка");return d;});}).then(function(){refreshShopCatalog();loadProfile();}).catch(function(err){alert(err.message);dec.disabled=false;});}});
 </script>
 
 </body>
