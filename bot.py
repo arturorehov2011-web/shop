@@ -800,7 +800,7 @@ async def api_order_decision(request):
     return web.json_response({"ok":True,"order":public_order(oid,o)})
 
 
-SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://dirty-bot-d9t4.onrender.com"
+SELF_URL = os.environ.get("RENDER_EXTERNAL_URL") or "https://DIRTSHOP5_bot"
 
 
 async def keep_alive():
